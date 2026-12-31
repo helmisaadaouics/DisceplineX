@@ -17,12 +17,28 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Extraire le projet
-        run: unzip -q disciplinex.zip -d projet
+      - name: Trouver le projet
+        run: |
+          echo "Fichiers du dépôt :"
+          ls -la
+          mkdir -p "$RUNNER_TEMP/src"
+          find . -iname '*.zip' -not -path './.git/*' -exec unzip -oq {} -d "$RUNNER_TEMP/src" \;
+          FICHIER=$(find . "$RUNNER_TEMP/src" -name 'settings.gradle.kts' -print -quit)
+          if [ -z "$FICHIER" ]; then
+            echo "::error::Projet introuvable : envoyez le fichier zip dans le dépôt."
+            exit 1
+          fi
+          DOSSIER=$(realpath "$(dirname "$FICHIER")")
+          echo "DOSSIER=$DOSSIER" >> "$GITHUB_ENV"
+          cd "$DOSSIER"
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          keytool -list -v -keystore debug.keystore -storepass android | grep SHA1
 
       - name: Compiler
-        working-directory: projet
         run: |
+          cd "$DOSSIER"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           bash gradlew assembleDebug --no-daemon --stacktrace
 
@@ -30,5 +46,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp projet/app/build/outputs/apk/debug/app-debug.apk Disciplinex.apk
+          cp "$DOSSIER/app/build/outputs/apk/debug/app-debug.apk" Disciplinex.apk
           gh release create "apk-$GITHUB_RUN_NUMBER" Disciplinex.apk --title "Disciplinex $GITHUB_RUN_NUMBER" --notes "APK de test"
